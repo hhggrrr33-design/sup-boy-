@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Bon Bake Runner</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #1a1a1a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 450px;
+            height: 100vh;
+            max-height: 800px;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 50%, #83d641 50%, #5cb85c 100%);
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            border-radius: 12px;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 20px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.6);
+            z-index: 10;
+        }
+        #controls {
+            position: absolute;
+            bottom: 25px;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 20px;
+            z-index: 10;
+        }
+        .btn {
+            width: 70px;
+            height: 70px;
+            background: rgba(255, 255, 255, 0.85);
+            border: 3px solid #333;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 30px;
+            font-weight: bold;
+            color: #333;
+            box-shadow: 0 6px 0 #222, 0 8px 10px rgba(0,0,0,0.3);
+            cursor: pointer;
+            transition: all 0.1s ease;
+        }
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #222, 0 4px 6px rgba(0,0,0,0.3);
+        }
+        #jump-btn {
+            width: 80px;
+            height: 80px;
+            background: #FFD700;
+            border-color: #B8860B;
+            box-shadow: 0 6px 0 #8B6508, 0 8px 10px rgba(0,0,0,0.3);
+        }
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 20;
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        .overlay h1 {
+            font-size: 38px;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 0 #000;
+        }
+        #game-over h1 { color: #FF4500; }
+        #win-screen h1 { color: #FFD700; }
+        .overlay p {
+            font-size: 20px;
+            margin-bottom: 20px;
+        }
+        .restart-btn {
+            padding: 12px 30px;
+            font-size: 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 0 #2E7D32;
+        }
+        .restart-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px 0 #2E7D32;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="ui">
+        <div>🍪 البسكوت: <span id="score">0</span>/50</div>
+        <div>🏆 النتيجة: <span id="distance">0</span>m</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="controls">
+        <div class="btn" id="left-btn">◀</div>
+        <div class="btn" id="jump-btn">▲</div>
+        <div class="btn" id="right-btn">▶</div>
+    </div>
+
+    <!-- شاشة الخسارة -->
+    <div id="game-over" class="overlay">
+        <h1 id="over-title">اصطدمت بالمربع! 💥</h1>
+        <p>جمعت <span id="final-score">0</span> بسكوتة</p>
+        <button class="restart-btn" onclick="resetGame()">إعادة اللعب 🔄</button>
+    </div>
+
+    <!-- شاشة الفوز -->
+    <div id="win-screen" class="overlay">
+        <h1>مبروك كسبت! 🎉🏆</h1>
+        <p>نجحت في جمع 50 بسكوتة Bon Bake بنجاح!</p>
+        <button class="restart-btn" onclick="resetGame()">اللعب مرة أخرى 🔄</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = canvas.parentElement.clientHeight;
+}
+resizeCanvas();
+
+let gameRunning = true;
+let score = 0;
+let distance = 0;
+let speed = 6;
+let frameCount = 0;
+
+const laneWidth = canvas.width / 3;
+const lanes = [laneWidth * 0.5, laneWidth * 1.5, laneWidth * 2.5];
+
+const player = {
+    lane: 1,
+    x: lanes[1],
+    y: 0,
+    baseY: 0,
+    width: 40,
+    height: 70,
+    jumpY: 0,
+    velocityY: 0,
+    gravity: 0.8,
+    isJumping: false
+};
+
+let obstacles = [];
+let cookies = [];
+let trees = [];
+
+function createTree() {
+    return {
+        side: Math.random() > 0.5 ? 'left' : 'right',
+        y: -100,
+        size: 40 + Math.random() * 20
+    };
+}
+
+function createObstacle() {
+    const lane = Math.floor(Math.random() * 3);
+    return {
+        lane: lane,
+        x: lanes[lane],
+        y: -120,
+        width: 70,
+        height: 60,
+        passed: false
+    };
+}
+
+function createCookie() {
+    const lane = Math.floor(Math.random() * 3);
+    // نسبة 25% لظهور بسكوتة فاسدة
+    const isPoisonous = Math.random() < 0.25; 
+    return {
+        lane: lane,
+        x: lanes[lane],
+        y: -50,
+        radius: 14,
+        isPoisonous: isPoisonous,
+        collected: false
+    };
+}
+
+function drawPlayer() {
+    const targetX = lanes[player.lane];
+    player.x += (targetX - player.x) * 0.2;
+
+    const drawY = player.baseY - player.jumpY;
+
+    ctx.save();
+    ctx.translate(player.x, drawY);
+
+    // ظل
+    ctx.beginPath();
+    ctx.ellipse(0, player.height / 2 + 5, 20 - (player.jumpY * 0.1), 8 - (player.jumpY * 0.04), 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fill();
+
+    // الجسم
+    ctx.beginPath();
+    ctx.roundRect(-15, -player.height + 25, 30, 30, 8);
+    ctx.fillStyle = '#1E88E5';
+    ctx.fill();
+
+    // الرأس
+    ctx.beginPath();
+    ctx.arc(0, -player.height + 12, 16, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFCC80';
+    ctx.fill();
+
+    // الشعر
+    ctx.beginPath();
+    ctx.arc(0, -player.height + 8, 17, Math.PI, Math.PI * 2);
+    ctx.fillStyle = '#5D4037';
+    ctx.fill();
+
+    // الأرجل
+    ctx.fillStyle = '#1565C0';
+    ctx.roundRect(-12, -player.height + 53, 10, 18, 4);
+    ctx.roundRect(2, -player.height + 53, 10, 18, 4);
+    ctx.fill();
+
+    // الأحذية
+    ctx.fillStyle = '#FFF';
+    ctx.roundRect(-14, -player.height + 67, 12, 8, 3);
+    ctx.roundRect(2, -player.height + 67, 12, 8, 3);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawObstacle(obs) {
+    ctx.save();
+    ctx.translate(obs.x, obs.y);
+
+    ctx.beginPath();
+    ctx.roundRect(-obs.width / 2, -obs.height / 2, obs.width, obs.height, 10);
+    ctx.fillStyle = '#D7CCC8';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#8D6E63';
+    ctx.stroke();
+
+    ctx.fillStyle = '#BCAAA4';
+    ctx.fillRect(-obs.width / 2, -8, obs.width, 16);
+
+    ctx.fillStyle = '#D32F2F';
+    ctx.font = 'bold 13px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Bon Bake', 0, 0);
+
+    ctx.restore();
+}
+
+function drawCookie(ck) {
+    ctx.save();
+    ctx.translate(ck.x, ck.y);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, ck.radius, 0, Math.PI * 2);
+    
+    // تغيير الألوان فقط في حال البسكوت الفاسد
+    ctx.fillStyle = ck.isPoisonous ? '#3E2723' : '#E5A65D';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ck.isPoisonous ? '#1B0000' : '#C68642';
+    ctx.stroke();
+
+    ctx.fillStyle = ck.isPoisonous ? '#8D6E63' : '#4E2A1E';
+    ctx.beginPath();
+    ctx.arc(-4, -4, 2.5, 0, Math.PI * 2);
+    ctx.arc(4, -2, 2, 0, Math.PI * 2);
+    ctx.arc(-2, 4, 2, 0, Math.PI * 2);
+    ctx.arc(3, 4, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawTree(tree) {
+    const x = tree.side === 'left' ? 25 : canvas.width - 25;
+    ctx.save();
+    ctx.translate(x, tree.y);
+
+    ctx.fillStyle = '#795548';
+    ctx.roundRect(-8, 0, 16, 30, 4);
+    ctx.fill();
+
+    ctx.fillStyle = '#4CAF50';
+    ctx.beginPath();
+    ctx.arc(0, -15, tree.size / 2, 0, Math.PI * 2);
+    ctx.arc(-10, -5, tree.size / 2.5, 0, Math.PI * 2);
+    ctx.arc(10, -5, tree.size / 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function update() {
+    if (!gameRunning) return;
+
+    frameCount++;
+    distance += Math.floor(speed / 3);
+    document.getElementById('distance').innerText = Math.floor(distance / 10);
+
+    if (player.isJumping) {
+        player.jumpY += player.velocityY;
+        player.velocityY -= player.gravity;
+        if (player.jumpY <= 0) {
+            player.jumpY = 0;
+            player.isJumping = false;
+        }
+    }
+
+    if (frameCount % 20 === 0) trees.push(createTree());
+    trees.forEach((tree, index) => {
+        tree.y += speed;
+        if (tree.y > canvas.height + 50) trees.splice(index, 1);
+    });
+
+    if (frameCount % 90 === 0) obstacles.push(createObstacle());
+    if (frameCount % 40 === 0) cookies.push(createCookie());
+
+    obstacles.forEach((obs, index) => {
+        obs.y += speed;
+
+        if (
+            Math.abs(obs.x - player.x) < 30 &&
+            obs.y > canvas.height - 140 && obs.y < canvas.height - 60
+        ) {
+            if (player.jumpY < 40) {
+                gameOver("اصطدمت بالمربع! 💥");
+            }
+        }
+
+        if (obs.y > canvas.height + 50) obstacles.splice(index, 1);
+    });
+
+    cookies.forEach((ck, index) => {
+        ck.y += speed;
+
+        if (
+            Math.abs(ck.x - player.x) < 30 &&
+            Math.abs(ck.y - (player.baseY - player.jumpY - 30)) < 40
+        ) {
+            if (ck.isPoisonous) {
+                gameOver("أكلت بسكوتة فاسدة! 🤢");
+            } else {
+                score++;
+                speed += 0.6; // زيادة سرعة فائقة مع كل بسكوتة
+                document.getElementById('score').innerText = score;
+                cookies.splice(index, 1);
+
+                if (score >= 50) {
+                    gameWin();
+                }
+            }
+        }
+
+        if (ck.y > canvas.height + 50) cookies.splice(index, 1);
+    });
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#9E9E9E';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = '#FFF';
+    ctx.setLineDash([20, 20]);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(laneWidth, 0); ctx.lineTo(laneWidth, canvas.height);
+    ctx.moveTo(laneWidth * 2, 0); ctx.lineTo(laneWidth * 2, canvas.height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    trees.forEach(drawTree);
+    cookies.forEach(drawCookie);
+    obstacles.forEach(drawObstacle);
+
+    player.baseY = canvas.height - 80;
+    drawPlayer();
+
+    update();
+
+    if (gameRunning) {
+        requestAnimationFrame(draw);
+    }
+}
+
+function moveLeft() { if (player.lane > 0) player.lane--; }
+function moveRight() { if (player.lane < 2) player.lane++; }
+function jump() {
+    if (!player.isJumping) {
+        player.isJumping = true;
+        player.velocityY = 13;
+    }
+}
+
+document.getElementById('left-btn').addEventListener('touchstart', (e) => { e.preventDefault(); moveLeft(); });
+document.getElementById('left-btn').addEventListener('click', moveLeft);
+
+document.getElementById('right-btn').addEventListener('touchstart', (e) => { e.preventDefault(); moveRight(); });
+document.getElementById('right-btn').addEventListener('click', moveRight);
+
+document.getElementById('jump-btn').addEventListener('touchstart', (e) => { e.preventDefault(); jump(); });
+document.getElementById('jump-btn').addEventListener('click', jump);
+
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') moveLeft();
+    if (e.key === 'ArrowRight' || e.key === 'd') moveRight();
+    if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w') jump();
+});
+
+function gameOver(reason) {
+    gameRunning = false;
+    document.getElementById('over-title').innerText = reason || "اصطدمت بالمربع! 💥";
+    document.getElementById('final-score').innerText = score;
+    document.getElementById('game-over').style.display = 'flex';
+}
+
+function gameWin() {
+    gameRunning = false;
+    document.getElementById('win-screen').style.display = 'flex';
+}
+
+function resetGame() {
+    score = 0;
+    distance = 0;
+    speed = 6;
+    frameCount = 0;
+    obstacles = [];
+    cookies = [];
+    trees = [];
+    player.lane = 1;
+    player.x = lanes[1];
+    player.jumpY = 0;
+    player.isJumping = false;
+    document.getElementById('score').innerText = '0';
+    document.getElementById('distance').innerText = '0';
+    document.getElementById('game-over').style.display = 'none';
+    document.getElementById('win-screen').style.display = 'none';
+    gameRunning = true;
+    draw();
+}
+
+draw();
+</script>
+</body>
+</html>
